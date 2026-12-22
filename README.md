@@ -1,6 +1,7 @@
 # Lens Interno
 
 Aplicación web instalable para organizar imágenes y archivos en el dispositivo.
+Los videos incluyen un reproductor de vista previa en sus tarjetas.
 
 ## Publicación
 

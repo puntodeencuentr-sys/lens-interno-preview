@@ -377,7 +377,9 @@
         record.kind === "audio" ? "🎵" : record.kind === "pdf" ? "📕" : record.kind === "text" ? "📄" : "📦";
       const preview = record.kind === "image" && url
         ? `<img class="preview" data-open="${escapeHTML(record.id)}" src="${escapeHTML(url)}" alt="${escapeHTML(record.name)}">`
-        : `<div class="preview" data-open="${escapeHTML(record.id)}">${icon}</div>`;
+        : record.kind === "video" && url
+          ? `<video class="preview" src="${escapeHTML(url)}" muted playsinline preload="metadata" controls aria-label="Vista previa de ${escapeHTML(record.name)}"></video>`
+          : `<div class="preview" data-open="${escapeHTML(record.id)}">${icon}</div>`;
       return `<article class="card">${preview}<div class="card-body">
         <div class="filename" title="${escapeHTML(record.name)}">${escapeHTML(record.name)}</div>
         <div class="meta"><span>${escapeHTML(KIND_LABEL[record.kind] || "archivo")}</span><span>${escapeHTML(record.sizeLabel || "")}</span>${Number.isFinite(record.ocrConfidence) ? `<span>OCR ${Math.round(record.ocrConfidence)}%</span>` : ""}</div>
