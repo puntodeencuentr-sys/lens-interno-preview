@@ -66,6 +66,7 @@
     .stage audio { width: 90%; }
     .stage .preview { height: min(50vh, 400px); }
     .visual-result-link { display: block; color: inherit; text-decoration: none; }
+    .shared-link { display: block; color: inherit; text-decoration: none; }
     .cloud-settings { display: none; }
     .cloud-settings.open { display: grid; }
     @media (max-width: 520px) { body { padding: 12px; } .btn { flex: 1; } .tabs { gap: 5px; } .tab { padding: 9px 5px; font-size: .82rem; } }
@@ -121,6 +122,14 @@
     </nav>
 
     <section id="searchView">
+      <section class="panel" aria-labelledby="sharedTitle">
+        <div>
+          <h2 id="sharedTitle">Archivos compartidos públicamente</h2>
+          <div class="muted">Estos archivos están publicados para todos los visitantes.</div>
+        </div>
+        <div class="status" id="sharedStatus" role="status">Cargando archivos públicos…</div>
+        <div class="results" id="sharedGallery"></div>
+      </section>
       <input id="query" type="search" placeholder="Buscar texto, objeto, nombre o tipo (ej. recibo, perro, video)…">
       <div class="results" id="results" style="margin-top:12px"></div>
     </section>
@@ -236,6 +245,64 @@
       if (!(record.blob instanceof Blob)) return "";
       if (!urls.has(record.id)) urls.set(record.id, URL.createObjectURL(record.blob));
       return urls.get(record.id);
+    }
+    function safeSharedFileUrl(filePath) {
+      if (typeof filePath !== "string" || !filePath.trim()) return "";
+      try {
+        const url = new URL(filePath, window.location.href);
+        const sharedRoot = new URL("./shared/", window.location.href);
+        return url.origin === window.location.origin && url.pathname.startsWith(sharedRoot.pathname)
+          ? url.href
+          : "";
+      } catch {
+        return "";
+      }
+    }
+    function publicFileCard(file) {
+      const url = safeSharedFileUrl(file.path);
+      if (!url) return "";
+      const name = escapeHTML(file.name || file.path.split("/").pop());
+      const description = file.description
+        ? `<div class="snippet">${escapeHTML(file.description)}</div>`
+        : "";
+      let preview;
+      if (file.type === "image") {
+        preview = `<a class="shared-link" href="${escapeHTML(url)}" target="_blank" rel="noopener"><img class="preview" src="${escapeHTML(url)}" alt="${name}" loading="lazy"></a>`;
+      } else if (file.type === "video") {
+        preview = `<video class="preview" src="${escapeHTML(url)}" muted playsinline preload="metadata" controls aria-label="Vista previa de ${name}"></video>`;
+      } else if (file.type === "audio") {
+        preview = `<div class="preview">🎵</div>`;
+      } else {
+        preview = `<div class="preview">${file.type === "pdf" ? "📕" : "📦"}</div>`;
+      }
+      const audio = file.type === "audio"
+        ? `<audio src="${escapeHTML(url)}" controls preload="none"></audio>`
+        : "";
+      return `<article class="card">${preview}<div class="card-body">
+        <div class="filename" title="${name}">${name}</div>
+        ${description}${audio}
+        <a class="btn" href="${escapeHTML(url)}" target="_blank" rel="noopener" download>Descargar / abrir</a>
+      </div></article>`;
+    }
+    async function loadSharedFiles() {
+      try {
+        const response = await fetch("./shared-files.json");
+        if (!response.ok) throw new Error(`Error HTTP ${response.status}`);
+        const manifest = await response.json();
+        if (!manifest || !Array.isArray(manifest.files)) {
+          throw new Error("El manifiesto público no contiene una lista de archivos.");
+        }
+        const files = manifest.files.filter((file) =>
+          file && typeof file.path === "string" && safeSharedFileUrl(file.path)
+        );
+        $("sharedGallery").innerHTML = files.map(publicFileCard).join("") ||
+          `<div class="empty">Todavía no hay archivos públicos.</div>`;
+        $("sharedStatus").textContent = `${files.length} archivo${files.length === 1 ? "" : "s"} público${files.length === 1 ? "" : "s"}`;
+      } catch (error) {
+        console.error("No se pudieron cargar los archivos públicos:", error);
+        $("sharedGallery").innerHTML = `<div class="empty">No se pudieron cargar los archivos públicos.</div>`;
+        $("sharedStatus").textContent = `Error al cargar la galería pública: ${error.message}`;
+      }
     }
     async function getOCRWorker() {
       if (!window.Tesseract) throw new Error("No se pudo cargar el motor OCR. Comprueba tu conexión e inténtalo de nuevo.");
@@ -843,6 +910,7 @@
       await refresh();
       setStatus("Listo. Tus archivos se guardan en este dispositivo.");
     }).catch((error) => setStatus(`No se pudo iniciar el almacenamiento: ${error.message}`));
+    loadSharedFiles();
   </script>
 </body>
 </html>

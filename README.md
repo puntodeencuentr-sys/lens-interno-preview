@@ -20,3 +20,29 @@ almacenamiento que permita el navegador y el dispositivo.
 Si el celular rechaza un video grande al compartirlo, la app descarga el original para
 abrirlo desde Descargas o adjuntarlo manualmente en WhatsApp.
 OCR, detección y traducción pueden conectar con proveedores externos.
+
+## Publicar archivos para todos
+
+GitHub Pages es un sitio estático: los archivos que agregues desde la app quedan privados
+en ese dispositivo. Para compartir archivos con todos los visitantes:
+
+1. Sube solo los originales que quieras hacer públicos a la carpeta `shared/` de este repositorio.
+2. Edita `shared-files.json` y agrega una entrada por archivo:
+
+   ```json
+   {
+     "files": [
+       {
+         "name": "Mi foto",
+         "path": "shared/mi-foto.jpg",
+         "type": "image",
+         "description": "Descripción opcional"
+       }
+     ]
+   }
+   ```
+
+3. Guarda los cambios en `main`. GitHub Pages los publicará y aparecerán en la portada.
+
+Los formatos admitidos para vista previa son `image`, `video`, `audio` y `pdf`; otros tipos
+se publican como descarga. Todo archivo en `shared/` es público y descargable.
