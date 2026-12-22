@@ -10,6 +10,7 @@ las funciones del navegador.
 
 ## Privacidad
 
-Los archivos se guardan en IndexedDB localmente. La búsqueda visual envía una copia
-de la imagen a Google para buscar coincidencias. OCR, detección y traducción pueden
-conectar con sus proveedores externos.
+Los archivos se guardan en IndexedDB localmente. La búsqueda de aplicaciones compatibles
+consulta Google solo con el tipo de archivo; no sube el archivo. El proveedor que elijas
+podría pedirte que cargues el original. OCR, detección y traducción pueden conectar con
+proveedores externos.
