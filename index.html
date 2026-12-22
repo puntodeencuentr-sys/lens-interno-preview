@@ -95,10 +95,10 @@
         <input id="backup" type="file" accept=".json,application/json">
       </div>
       <div class="row">
-        <button class="btn" id="quickFileApp" type="button">🌐 Buscar app para abrir archivo</button>
+        <button class="btn" id="quickFileApp" type="button">📂 Abrir con app del celular</button>
         <button class="btn" id="quickWhatsApp" type="button">Compartir original por WhatsApp</button>
       </div>
-      <div class="muted">Busca aplicaciones web compatibles con el tipo de archivo. No se envía el archivo en la búsqueda.</div>
+      <div class="muted">El menú del celular mostrará las aplicaciones disponibles para el archivo seleccionado.</div>
       <div class="muted" id="selectedFile">Agrega un archivo para habilitar estas acciones.</div>
       <button class="btn" id="toggleCloud" type="button">Nube Firebase (opcional)</button>
       <div class="panel cloud-settings" id="cloudSettings">
@@ -155,7 +155,7 @@
         <button class="btn" id="translateFile">🌐 Traducir texto</button>
       </div>
       <div class="row">
-        <button class="btn" id="viewerFileApp">🌐 Buscar app para abrir archivo</button>
+        <button class="btn" id="viewerFileApp">📂 Abrir con app del celular</button>
         <button class="btn" id="whatsappFile">Compartir original por WhatsApp</button>
       </div>
       <div class="snippet" id="viewerText"></div>
@@ -386,7 +386,7 @@
         <div class="actions">
           <button class="mini" data-open="${escapeHTML(record.id)}">Abrir</button>
           ${record.kind === "image" && record.blob instanceof Blob ? `<button class="mini" data-ocr="${escapeHTML(record.id)}">Releer texto</button>` : ""}
-          <button class="mini" data-file-app="${escapeHTML(record.id)}">Buscar app compatible</button>
+          <button class="mini" data-file-app="${escapeHTML(record.id)}">Abrir con app del celular</button>
           ${record.blob instanceof Blob ? `<button class="mini" data-whatsapp="${escapeHTML(record.id)}">WhatsApp</button>` : ""}
           <button class="mini" data-rename="${escapeHTML(record.id)}">Renombrar</button>
           <button class="mini danger" data-delete="${escapeHTML(record.id)}">Eliminar</button>
@@ -478,7 +478,7 @@
       selectedRecordId = id;
       updateSelectedFile();
       if (target.dataset.open) openViewer(id);
-      if (target.dataset.fileApp) searchForFileApp(record);
+      if (target.dataset.fileApp) openWithPhoneApp(record);
       if (target.dataset.whatsapp) await shareOriginalViaWhatsApp(record);
       if (target.dataset.delete && confirm(`¿Eliminar "${record.name}"?`)) {
         await storeRequest("readwrite", "delete", id);
@@ -512,27 +512,30 @@
         }
       }
     }
-    function searchForFileApp(record) {
-      const extension = (record.name.match(/\.([^.]+)$/)?.[1] || "").toLowerCase();
-      const searches = {
-        image: "visor de imágenes online que permita abrir o subir archivos de imagen",
-        pdf: "visor PDF online que permita abrir archivos PDF",
-        video: "reproductor de vídeo online que permita abrir archivos de vídeo",
-        audio: "reproductor de audio online que permita abrir archivos de audio",
-        text: "editor de texto online que permita abrir archivos de texto"
-      };
-      const description = searches[record.kind] ||
-        `aplicación web para abrir archivos${extension ? ` .${extension}` : ""}`;
-      const url = new URL("https://www.google.com/search");
-      url.searchParams.set("q", description);
-      url.searchParams.set("hl", "es");
-      const tab = window.open(url.href, "_blank");
-      if (tab) {
-        tab.opener = null;
-        setStatus(`Buscando aplicaciones web para abrir ${record.name}. El buscador no sube tu archivo; el sitio que elijas podría pedirte que lo cargues.`);
-      } else {
-        setStatus("El navegador bloqueó la pestaña. Permite ventanas emergentes para buscar una app compatible.");
+    function openWithPhoneApp(record) {
+      if (!(record.blob instanceof Blob)) {
+        setStatus("El archivo original no está disponible en este dispositivo.");
+        return;
       }
+      const file = new File([record.blob], record.originalName || record.name, {
+        type: record.mimeType || record.blob.type || "application/octet-stream"
+      });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        navigator.share({ files: [file], title: file.name })
+          .then(() => setStatus("Se abrió el menú del celular. Elige la aplicación compatible con el archivo."))
+          .catch((error) => {
+            if (error.name !== "AbortError") setStatus(`No se pudo abrir el menú de aplicaciones: ${error.message}`);
+          });
+        return;
+      }
+
+      const url = URL.createObjectURL(file);
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = file.name;
+      download.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setStatus("Este navegador no ofrece el menú de aplicaciones. Abre el archivo descargado desde Descargas y elige una app.");
     }
     async function shareOriginalViaWhatsApp(record) {
       if (!(record.blob instanceof Blob)) {
@@ -568,8 +571,8 @@
     }
     $("quickFileApp").addEventListener("click", () => {
       const record = records.find((item) => item.id === selectedRecordId);
-      if (record) searchForFileApp(record);
-      else setStatus("Agrega y selecciona un archivo antes de buscar una app compatible.");
+      if (record) openWithPhoneApp(record);
+      else setStatus("Agrega y selecciona un archivo antes de abrirlo con una app.");
     });
     $("quickWhatsApp").addEventListener("click", async () => {
       const record = records.find((item) => item.id === selectedRecordId);
@@ -592,7 +595,7 @@
       if (record) {
         selectedRecordId = record.id;
         updateSelectedFile();
-        searchForFileApp(record);
+        openWithPhoneApp(record);
       }
     });
     $("whatsappFile").addEventListener("click", async () => {

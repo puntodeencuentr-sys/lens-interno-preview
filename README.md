@@ -10,7 +10,6 @@ las funciones del navegador.
 
 ## Privacidad
 
-Los archivos se guardan en IndexedDB localmente. La búsqueda de aplicaciones compatibles
-consulta Google solo con el tipo de archivo; no sube el archivo. El proveedor que elijas
-podría pedirte que cargues el original. OCR, detección y traducción pueden conectar con
-proveedores externos.
+Los archivos se guardan en IndexedDB localmente. “Abrir con app del celular” usa el menú
+nativo para compartir el archivo con una aplicación compatible, si el navegador lo admite.
+OCR, detección y traducción pueden conectar con proveedores externos.
