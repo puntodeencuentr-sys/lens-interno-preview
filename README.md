@@ -13,4 +13,6 @@ las funciones del navegador.
 
 Los archivos se guardan en IndexedDB localmente. “Abrir con app del celular” usa el menú
 nativo para compartir el archivo con una aplicación compatible, si el navegador lo admite.
+Los videos no tienen el límite artificial de 100 MB; el espacio disponible depende del
+almacenamiento que permita el navegador y el dispositivo.
 OCR, detección y traducción pueden conectar con proveedores externos.

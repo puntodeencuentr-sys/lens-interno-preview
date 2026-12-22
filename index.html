@@ -341,7 +341,7 @@
         mimeType: file.type || "application/octet-stream",
         tags: [],
         text: "",
-        blob: file.size <= MAX_BLOB_SIZE ? file : null
+        blob: kind === "video" || file.size <= MAX_BLOB_SIZE ? file : null
       };
       if (kind === "text" && record.blob) record.text = await file.text();
       if (kind === "image" && record.blob) {
@@ -426,13 +426,24 @@
     $("files").addEventListener("change", async (event) => {
       const files = [...event.target.files];
       let done = 0;
+      const failures = [];
       for (const file of files) {
         setStatus(`Procesando ${file.name} (${done + 1}/${files.length})…`);
         try { await addFile(file); done++; }
-        catch (error) { console.error(error); setStatus(`No se pudo guardar ${file.name}: ${error.message}`); }
+        catch (error) {
+          console.error("No se pudo guardar el archivo:", error);
+          const reason = error.name === "QuotaExceededError"
+            ? "no queda suficiente espacio de almacenamiento en el navegador"
+            : error.message;
+          failures.push(`${file.name}: ${reason}`);
+        }
       }
       await refresh();
-      setStatus(`Listo: ${done} de ${files.length} archivo(s) guardados.`);
+      if (failures.length) {
+        setStatus(`Se guardaron ${done} de ${files.length}. ${failures.join("; ")}`);
+      } else {
+        setStatus(`Listo: ${done} de ${files.length} archivo(s) guardados.`);
+      }
       event.target.value = "";
     });
     $("cameraFile").addEventListener("change", async (event) => {
