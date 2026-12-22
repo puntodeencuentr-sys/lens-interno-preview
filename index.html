@@ -389,6 +389,7 @@
         <div class="actions">
           <button class="mini" data-open="${escapeHTML(record.id)}">Abrir</button>
           ${record.kind === "image" && record.blob instanceof Blob ? `<button class="mini" data-ocr="${escapeHTML(record.id)}">Releer texto</button>` : ""}
+          <button class="mini" data-gallery-toggle="${escapeHTML(record.id)}" aria-pressed="${record.showInGallery !== false}">${record.showInGallery === false ? "Mostrar en galería" : "Ocultar de galería"}</button>
           <button class="mini" data-file-app="${escapeHTML(record.id)}">Abrir con app del celular</button>
           ${record.blob instanceof Blob ? `<button class="mini" data-whatsapp="${escapeHTML(record.id)}">WhatsApp</button>` : ""}
           <button class="mini" data-rename="${escapeHTML(record.id)}">Renombrar</button>
@@ -414,8 +415,9 @@
       const query = $("query").value.trim().toLocaleLowerCase();
       const matches = records.filter((record) => !query || recordMatches(record, query));
       $("results").innerHTML = matches.map(cardHTML).join("") || `<div class="empty">No hay resultados.</div>`;
-      $("gallery").innerHTML = records.map(cardHTML).join("") || `<div class="empty">Agrega archivos para comenzar.</div>`;
-      $("count").textContent = `${records.length} archivo${records.length === 1 ? "" : "s"}`;
+      const galleryRecords = records.filter((record) => record.showInGallery !== false);
+      $("gallery").innerHTML = galleryRecords.map(cardHTML).join("") || `<div class="empty">No hay archivos visibles. Usa «Mostrar en galería» desde Buscar para agregarlos.</div>`;
+      $("count").textContent = `${galleryRecords.length} visible${galleryRecords.length === 1 ? "" : "s"} de ${records.length} archivo${records.length === 1 ? "" : "s"}`;
       document.querySelectorAll(".card video.preview").forEach((video) => {
         video.addEventListener("error", () => {
           setStatus("El navegador no puede reproducir este formato de video. Prueba «Abrir con app del celular».");
@@ -495,15 +497,21 @@
     $("results").addEventListener("click", handleCardAction);
     $("gallery").addEventListener("click", handleCardAction);
     async function handleCardAction(event) {
-      const target = event.target.closest("[data-open], [data-delete], [data-rename], [data-ocr], [data-file-app], [data-whatsapp]");
+      const target = event.target.closest("[data-open], [data-delete], [data-rename], [data-ocr], [data-gallery-toggle], [data-file-app], [data-whatsapp]");
       if (!target) return;
       const id = target.dataset.open || target.dataset.delete || target.dataset.rename ||
-        target.dataset.ocr || target.dataset.fileApp || target.dataset.whatsapp;
+        target.dataset.ocr || target.dataset.galleryToggle || target.dataset.fileApp || target.dataset.whatsapp;
       const record = records.find((item) => item.id === id);
       if (!record) return;
       selectedRecordId = id;
       updateSelectedFile();
       if (target.dataset.open) openViewer(id);
+      if (target.dataset.galleryToggle) {
+        record.showInGallery = record.showInGallery === false;
+        await storeRequest("readwrite", "put", record);
+        await refresh();
+        setStatus(record.showInGallery ? `${record.name} se mostrará en la galería.` : `${record.name} se ocultó de la galería. Sigue disponible en Buscar.`);
+      }
       if (target.dataset.fileApp) openWithPhoneApp(record);
       if (target.dataset.whatsapp) await shareOriginalViaWhatsApp(record);
       if (target.dataset.delete && confirm(`¿Eliminar "${record.name}"?`)) {
