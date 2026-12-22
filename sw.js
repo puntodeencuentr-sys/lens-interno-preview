@@ -1,4 +1,4 @@
-const CACHE = "lens-interno-v16";
+const CACHE = "lens-interno-v17";
 const APP_FILES = ["./", "./index.html", "./manifest.json", "./icon.svg"];
 
 self.addEventListener("install", (event) => {

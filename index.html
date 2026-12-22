@@ -221,6 +221,17 @@
       while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
       return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
     }
+    function getRecordMimeType(record) {
+      if (record.mimeType && record.mimeType !== "application/octet-stream") return record.mimeType;
+      if (record.blob?.type && record.blob.type !== "application/octet-stream") return record.blob.type;
+      const extension = (record.originalName || record.name).split(".").pop().toLowerCase();
+      const videoTypes = {
+        mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime",
+        webm: "video/webm", mkv: "video/x-matroska", avi: "video/x-msvideo",
+        "3gp": "video/3gpp", ogv: "video/ogg"
+      };
+      return videoTypes[extension] || record.mimeType || record.blob?.type || "application/octet-stream";
+    }
     function fileURL(record) {
       if (!(record.blob instanceof Blob)) return "";
       if (!urls.has(record.id)) urls.set(record.id, URL.createObjectURL(record.blob));
@@ -512,7 +523,7 @@
         await refresh();
         setStatus(record.showInGallery ? `${record.name} se mostrará en la galería.` : `${record.name} se ocultó de la galería. Sigue disponible en Buscar.`);
       }
-      if (target.dataset.fileApp) openWithPhoneApp(record);
+      if (target.dataset.fileApp) await openWithPhoneApp(record);
       if (target.dataset.whatsapp) await shareOriginalViaWhatsApp(record);
       if (target.dataset.delete && confirm(`¿Eliminar "${record.name}"?`)) {
         await storeRequest("readwrite", "delete", id);
@@ -546,30 +557,47 @@
         }
       }
     }
-    function openWithPhoneApp(record) {
-      if (!(record.blob instanceof Blob)) {
-        setStatus("El archivo original no está disponible en este dispositivo.");
-        return;
+    function canShareFile(file) {
+      if (!navigator.share || !navigator.canShare) return false;
+      try {
+        return navigator.canShare({ files: [file] });
+      } catch (error) {
+        console.warn("El navegador no pudo comprobar el envío de este archivo:", error);
+        return false;
       }
-      const file = new File([record.blob], record.originalName || record.name, {
-        type: record.mimeType || record.blob.type || "application/octet-stream"
-      });
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        navigator.share({ files: [file], title: file.name })
-          .then(() => setStatus("Se abrió el menú del celular. Elige la aplicación compatible con el archivo."))
-          .catch((error) => {
-            if (error.name !== "AbortError") setStatus(`No se pudo abrir el menú de aplicaciones: ${error.message}`);
-          });
-        return;
-      }
-
+    }
+    function downloadOriginal(file) {
       const url = URL.createObjectURL(file);
       const download = document.createElement("a");
       download.href = url;
       download.download = file.name;
       download.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-      setStatus("Este navegador no ofrece el menú de aplicaciones. Abre el archivo descargado desde Descargas y elige una app.");
+    }
+    async function openWithPhoneApp(record) {
+      if (!(record.blob instanceof Blob)) {
+        setStatus("El archivo original no está disponible en este dispositivo.");
+        return;
+      }
+      const file = new File([record.blob], record.originalName || record.name, {
+        type: getRecordMimeType(record)
+      });
+      if (canShareFile(file)) {
+        try {
+          await navigator.share({ files: [file], title: file.name });
+          setStatus("Se abrió el menú del celular. Elige la aplicación compatible con el archivo.");
+          return;
+        } catch (error) {
+          if (error.name === "AbortError") {
+            setStatus("Se canceló la selección de aplicación.");
+            return;
+          }
+          console.warn("El menú del celular rechazó el archivo; se descargará el original:", error);
+        }
+      }
+
+      downloadOriginal(file);
+      setStatus(`El celular no aceptó ${file.name} en el menú de aplicaciones. Descargué el original; ábrelo desde Descargas y elige un reproductor.`);
     }
     async function shareOriginalViaWhatsApp(record) {
       if (!(record.blob instanceof Blob)) {
@@ -577,9 +605,9 @@
         return;
       }
       const file = new File([record.blob], record.originalName || record.name, {
-        type: record.mimeType || record.blob.type || "application/octet-stream"
+        type: getRecordMimeType(record)
       });
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+      if (canShareFile(file)) {
         try {
           await navigator.share({
             files: [file],
@@ -587,25 +615,24 @@
             text: `Compartir ${file.name}`
           });
           setStatus("Se abrió el menú para compartir el archivo original. Elige WhatsApp.");
+          return;
         } catch (error) {
-          if (error.name !== "AbortError") setStatus(`No se pudo compartir el archivo: ${error.message}`);
+          if (error.name === "AbortError") {
+            setStatus("Se canceló el envío del archivo.");
+            return;
+          }
+          console.warn("No se pudo compartir el archivo directamente; se descargará el original:", error);
         }
-        return;
       }
 
-      const url = URL.createObjectURL(file);
-      const download = document.createElement("a");
-      download.href = url;
-      download.download = file.name;
-      download.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      downloadOriginal(file);
       const message = `Descargué ${file.name}. Adjunto el archivo original.`;
       window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener");
-      setStatus("Se descargó el original y se abrió WhatsApp. Adjunta allí el archivo descargado.");
+      setStatus(`Descargué ${file.name} y abrí WhatsApp. Adjunta el archivo original desde Descargas.`);
     }
-    $("quickFileApp").addEventListener("click", () => {
+    $("quickFileApp").addEventListener("click", async () => {
       const record = records.find((item) => item.id === selectedRecordId);
-      if (record) openWithPhoneApp(record);
+      if (record) await openWithPhoneApp(record);
       else setStatus("Agrega y selecciona un archivo antes de abrirlo con una app.");
     });
     $("quickWhatsApp").addEventListener("click", async () => {
@@ -624,12 +651,12 @@
       showView("translate");
       closeViewer();
     });
-    $("viewerFileApp").addEventListener("click", () => {
+    $("viewerFileApp").addEventListener("click", async () => {
       const record = viewRecords[currentIndex];
       if (record) {
         selectedRecordId = record.id;
         updateSelectedFile();
-        openWithPhoneApp(record);
+        await openWithPhoneApp(record);
       }
     });
     $("whatsappFile").addEventListener("click", async () => {
