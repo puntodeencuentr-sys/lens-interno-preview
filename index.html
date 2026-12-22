@@ -45,6 +45,7 @@
     .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
     .card { overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
     .preview { width: 100%; height: 165px; object-fit: cover; background: #020617; display: grid; place-items: center; font-size: 3rem; cursor: pointer; }
+    video.preview { display: block; object-fit: contain; cursor: default; }
     .card-body { padding: 11px; display: grid; gap: 8px; }
     .filename { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; }
     .meta { color: var(--muted); font-size: .75rem; }
@@ -378,7 +379,7 @@
       const preview = record.kind === "image" && url
         ? `<img class="preview" data-open="${escapeHTML(record.id)}" src="${escapeHTML(url)}" alt="${escapeHTML(record.name)}">`
         : record.kind === "video" && url
-          ? `<video class="preview" src="${escapeHTML(url)}" muted playsinline preload="metadata" controls aria-label="Vista previa de ${escapeHTML(record.name)}"></video>`
+          ? `<video class="preview" src="${escapeHTML(url)}" muted playsinline preload="metadata" controls aria-label="Vista previa de ${escapeHTML(record.name)}" title="Vista previa del video"></video>`
           : `<div class="preview" data-open="${escapeHTML(record.id)}">${icon}</div>`;
       return `<article class="card">${preview}<div class="card-body">
         <div class="filename" title="${escapeHTML(record.name)}">${escapeHTML(record.name)}</div>
@@ -415,6 +416,11 @@
       $("results").innerHTML = matches.map(cardHTML).join("") || `<div class="empty">No hay resultados.</div>`;
       $("gallery").innerHTML = records.map(cardHTML).join("") || `<div class="empty">Agrega archivos para comenzar.</div>`;
       $("count").textContent = `${records.length} archivo${records.length === 1 ? "" : "s"}`;
+      document.querySelectorAll(".card video.preview").forEach((video) => {
+        video.addEventListener("error", () => {
+          setStatus("El navegador no puede reproducir este formato de video. Prueba «Abrir con app del celular».");
+        }, { once: true });
+      });
     }
 
     $("files").addEventListener("change", async (event) => {
@@ -458,7 +464,14 @@
       const url = fileURL(record);
       const stage = $("stage");
       if (url && record.kind === "image") stage.innerHTML = `<img src="${escapeHTML(url)}" alt="${escapeHTML(record.name)}">`;
-      else if (url && record.kind === "video") stage.innerHTML = `<video src="${escapeHTML(url)}" controls></video>`;
+      else if (url && record.kind === "video") {
+        stage.innerHTML = `<video src="${escapeHTML(url)}" controls playsinline preload="metadata"></video>`;
+        const video = stage.querySelector("video");
+        video.addEventListener("error", () => {
+          setStatus("El navegador no puede reproducir este formato. Prueba «Abrir con app del celular».");
+        }, { once: true });
+        video.play().catch(() => {});
+      }
       else if (url && record.kind === "audio") stage.innerHTML = `<audio src="${escapeHTML(url)}" controls></audio>`;
       else stage.textContent = record.kind === "pdf" ? "PDF" : (KIND_LABEL[record.kind] || "Archivo");
     }
