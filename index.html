@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Lens Interno">
+  <link rel="manifest" href="./manifest.json">
+  <title>Lens Interno — Buscador visual</title>
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.13.1/firebase-app-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore-compat.js"></script>
+  <script defer src="https://www.gstatic.com/firebasejs/10.13.1/firebase-storage-compat.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8;
+      --accent: #38bdf8; --line: #334155; --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; padding-bottom: 48px; color: var(--text); background: var(--bg); font: 16px system-ui, sans-serif; }
+    button, input, textarea, select { font: inherit; }
+    button { cursor: pointer; }
+    .app { max-width: 1000px; margin: auto; display: grid; gap: 16px; }
+    header, .row, .tabs, .actions, .meta, .tags { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+    header { justify-content: space-between; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    h2 { margin: 0; font-size: 1.1rem; }
+    .muted, .status { color: var(--muted); font-size: .88rem; }
+    .panel, .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+    .panel { padding: 14px; display: grid; gap: 12px; }
+    .btn, .tab, .mini { border: 1px solid var(--line); border-radius: 8px; padding: 10px 13px; color: var(--text); background: transparent; }
+    .btn.primary { color: #082f49; background: var(--accent); border-color: var(--accent); font-weight: 700; }
+    .btn.danger, .mini.danger { color: var(--danger); }
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); }
+    .tab { font-weight: 650; }
+    .tab.active { color: var(--accent); border-color: var(--accent); background: #38bdf814; }
+    input[type="search"], input[type="text"], textarea, select { width: 100%; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; }
+    textarea { min-height: 110px; resize: vertical; }
+    input[type="file"] { display: none; }
+    .file-label { display: inline-flex; align-items: center; justify-content: center; }
+    .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+    .card { overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+    .preview { width: 100%; height: 165px; object-fit: cover; background: #020617; display: grid; place-items: center; font-size: 3rem; cursor: pointer; }
+    .card-body { padding: 11px; display: grid; gap: 8px; }
+    .filename { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; }
+    .meta { color: var(--muted); font-size: .75rem; }
+    .tag { border: 1px solid #0284c7; color: #bae6fd; background: var(--bg); border-radius: 999px; padding: 2px 8px; font-size: .74rem; }
+    .snippet { color: #cbd5e1; background: var(--bg); border-radius: 7px; padding: 8px; max-height: 90px; overflow: auto; white-space: pre-wrap; font-size: .78rem; }
+    .actions > * { flex: 1; }
+    .mini { padding: 7px 4px; font-size: .78rem; }
+    .hidden { display: none !important; }
+    .empty { color: var(--muted); text-align: center; padding: 30px 12px; }
+    .lang-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+    .modal { display: none; position: fixed; inset: 0; z-index: 3; background: #020617ed; align-items: center; justify-content: center; padding: 14px; }
+    .modal.open { display: flex; }
+    .modal-box { width: min(900px, 100%); max-height: 94vh; overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); display: grid; gap: 10px; }
+    .modal-top { display: flex; align-items: center; gap: 10px; }
+    .modal-top strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .stage { min-height: 220px; display: grid; place-items: center; border-radius: 8px; background: #020617; overflow: hidden; }
+    .stage img, .stage video { max-width: 100%; max-height: 65vh; object-fit: contain; }
+    .stage audio { width: 90%; }
+    .stage .preview { height: min(50vh, 400px); }
+    .visual-result-link { display: block; color: inherit; text-decoration: none; }
+    .cloud-settings { display: none; }
+    .cloud-settings.open { display: grid; }
+    @media (max-width: 520px) { body { padding: 12px; } .btn { flex: 1; } .tabs { gap: 5px; } .tab { padding: 9px 5px; font-size: .82rem; } }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div>
+        <h1>Lens Interno</h1>
+        <div class="muted">Busca en el texto, nombre y tipo de tus archivos.</div>
+      </div>
+      <button class="btn" id="install" hidden>Instalar app</button>
+    </header>
+
+    <section class="panel" aria-label="Archivos">
+      <div class="row">
+        <label class="btn primary file-label" for="files">＋ Agregar archivos</label>
+        <input id="files" type="file" multiple>
+        <label class="btn file-label" for="cameraFile">📷 Tomar foto</label>
+        <input id="cameraFile" type="file" accept="image/*" capture="environment">
+        <button class="btn danger" id="clear">Limpiar todo</button>
+      </div>
+      <div class="status" id="status" role="status">Iniciando almacenamiento local…</div>
+      <div class="row">
+        <button class="btn" id="export">⬇ Respaldo</button>
+        <label class="btn file-label" for="backup">⬆ Restaurar respaldo</label>
+        <input id="backup" type="file" accept=".json,application/json">
+      </div>
+      <div class="row">
+        <button class="btn" id="quickLens" type="button">🔎 Buscar imagen con Lens</button>
+        <button class="btn" id="quickWeb" type="button">🌐 Buscar imagen en web</button>
+        <button class="btn" id="quickWhatsApp" type="button">Compartir original por WhatsApp</button>
+      </div>
+      <div class="muted">La búsqueda visual envía una copia de la imagen a Google Lens; no requiere clave.</div>
+      <div class="muted" id="selectedFile">Agrega un archivo para habilitar estas acciones.</div>
+      <button class="btn" id="toggleCloud" type="button">Nube Firebase (opcional)</button>
+      <div class="panel cloud-settings" id="cloudSettings">
+        <div class="muted">Sincroniza metadatos y archivos. Configura reglas seguras de Firestore y Storage antes de usarlo.</div>
+        <input id="spaceId" type="text" aria-label="ID del espacio" placeholder="ID del espacio">
+        <textarea id="firebaseConfig" placeholder='Pega aquí tu firebaseConfig en JSON, por ejemplo: {"apiKey":"…","projectId":"…","storageBucket":"…","appId":"…"}'></textarea>
+        <div class="row">
+          <button class="btn" id="connectCloud" type="button">Conectar y sincronizar</button>
+          <button class="btn danger" id="disconnectCloud" type="button">Desconectar</button>
+        </div>
+        <div class="status" id="cloudStatus">Modo local</div>
+      </div>
+    </section>
+
+    <nav class="tabs" aria-label="Secciones">
+      <button class="tab active" data-view="search">🔎 Buscar</button>
+      <button class="tab" data-view="gallery">🖼 Galería</button>
+      <button class="tab" data-view="translate">🌐 Traducir</button>
+    </nav>
+
+    <section id="searchView">
+      <input id="query" type="search" placeholder="Buscar texto, objeto, nombre o tipo (ej. recibo, perro, video)…">
+      <div class="results" id="results" style="margin-top:12px"></div>
+    </section>
+    <section id="galleryView" class="hidden">
+      <p class="muted" id="count"></p>
+      <div class="results" id="gallery"></div>
+    </section>
+    <section id="translateView" class="hidden">
+      <div class="panel">
+        <div class="lang-row"><select id="source"></select><span aria-hidden="true">→</span><select id="target"></select></div>
+        <textarea id="sourceText" placeholder="Escribe o pega el texto a traducir…"></textarea>
+        <div class="row">
+          <button class="btn primary" id="translate">Traducir</button>
+          <button class="btn" id="swap">⇄ Intercambiar</button>
+          <button class="btn danger" id="clearTranslation">Limpiar</button>
+        </div>
+        <div id="translationStatus" class="status" role="status"></div>
+        <div id="translationResult" class="snippet"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal" id="viewer" role="dialog" aria-modal="true" aria-label="Vista de archivo">
+    <div class="modal-box">
+      <div class="modal-top">
+        <span class="muted" id="position"></span><strong id="viewerName"></strong>
+        <button class="btn" id="closeViewer" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="stage" id="stage"></div>
+      <div class="row">
+        <button class="btn" id="previous">⬅ Anterior</button>
+        <button class="btn" id="next">Siguiente ➡</button>
+        <button class="btn" id="translateFile">🌐 Traducir texto</button>
+      </div>
+      <div class="row">
+        <button class="btn" id="lensFile">🔎 Buscar imagen con Lens</button>
+        <button class="btn" id="webFile">🌐 Buscar imagen en web</button>
+        <button class="btn" id="whatsappFile">Compartir original por WhatsApp</button>
+      </div>
+      <div class="snippet" id="viewerText"></div>
+    </div>
+  </div>
+
+  <script>
+    const DB_NAME = "LensInternoDB";
+    const STORE = "records";
+    const MAX_BLOB_SIZE = 100 * 1024 * 1024;
+    const KIND_LABEL = { image: "imagen", pdf: "PDF", video: "video", audio: "audio", text: "texto", file: "archivo" };
+    const TEXT_EXTS = new Set("txt md markdown csv json log xml yml yaml js ts html css py java c cpp h sh bat ini srt vtt".split(" "));
+    const $ = (id) => document.getElementById(id);
+    let records = [];
+    let viewRecords = [];
+    let currentIndex = 0;
+    let db;
+    let cloudDB = null;
+    let cloudStorage = null;
+    let selectedRecordId = null;
+    const urls = new Map();
+    let deferredInstall = null;
+    let ocrWorkerPromise = null;
+
+    function setStatus(message) { $("status").textContent = message; }
+    function escapeHTML(value = "") {
+      return String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    }
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.open(DB_NAME, 1);
+        request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: "id" });
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    }
+    function storeRequest(mode, operation, value) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE, mode);
+        const store = tx.objectStore(STORE);
+        const request = operation === "getAll" ? store.getAll() : store[operation](value);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => { if (operation === "put" || operation === "delete" || operation === "clear") resolve(); };
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    function kindOf(file) {
+      const type = (file.type || "").toLowerCase();
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      if (type.startsWith("image/") || "jpg jpeg png gif webp bmp avif".split(" ").includes(ext)) return "image";
+      if (type === "application/pdf" || ext === "pdf") return "pdf";
+      if (type.startsWith("video/") || "mp4 webm mov m4v avi mkv".split(" ").includes(ext)) return "video";
+      if (type.startsWith("audio/") || "mp3 wav ogg m4a aac flac opus".split(" ").includes(ext)) return "audio";
+      if (type.startsWith("text/") || TEXT_EXTS.has(ext)) return "text";
+      return "file";
+    }
+    function formatSize(size) {
+      if (!size) return "";
+      const units = ["B", "KB", "MB", "GB"];
+      let n = size, i = 0;
+      while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+      return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
+    }
+    function fileURL(record) {
+      if (!(record.blob instanceof Blob)) return "";
+      if (!urls.has(record.id)) urls.set(record.id, URL.createObjectURL(record.blob));
+      return urls.get(record.id);
+    }
+    async function getOCRWorker() {
+      if (!window.Tesseract) throw new Error("No se pudo cargar el motor OCR. Comprueba tu conexión e inténtalo de nuevo.");
+      if (!ocrWorkerPromise) {
+        ocrWorkerPromise = Tesseract.createWorker("spa+eng").then(async (worker) => {
+          await worker.setParameters({
+            preserve_interword_spaces: "1",
+            user_defined_dpi: "300"
+          });
+          return worker;
+        }).catch((error) => {
+          ocrWorkerPromise = null;
+          throw error;
+        });
+      }
+      return ocrWorkerPromise;
+    }
+    function prepareOCRCanvases(image) {
+      const maxDimension = Math.max(image.naturalWidth, image.naturalHeight);
+      const scale = Math.min(2.5, 4000 / maxDimension, Math.max(1, 2000 / maxDimension));
+      const width = Math.max(1, Math.round(image.naturalWidth * scale));
+      const height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const grayCanvas = document.createElement("canvas");
+      grayCanvas.width = width;
+      grayCanvas.height = height;
+      const grayContext = grayCanvas.getContext("2d", { willReadFrequently: true });
+      grayContext.fillStyle = "#fff";
+      grayContext.fillRect(0, 0, width, height);
+      grayContext.drawImage(image, 0, 0, width, height);
+
+      const imageData = grayContext.getImageData(0, 0, width, height);
+      const histogram = new Uint32Array(256);
+      const pixels = width * height;
+      for (let i = 0; i < imageData.data.length; i += 4) {
+        const gray = Math.round(
+          imageData.data[i] * 0.299 +
+          imageData.data[i + 1] * 0.587 +
+          imageData.data[i + 2] * 0.114
+        );
+        const contrast = Math.max(0, Math.min(255, Math.round((gray - 128) * 1.35 + 128)));
+        imageData.data[i] = contrast;
+        imageData.data[i + 1] = contrast;
+        imageData.data[i + 2] = contrast;
+        imageData.data[i + 3] = 255;
+        histogram[contrast]++;
+      }
+      grayContext.putImageData(imageData, 0, 0);
+
+      let sum = 0;
+      for (let i = 0; i < 256; i++) sum += i * histogram[i];
+      let sumBackground = 0;
+      let weightBackground = 0;
+      let bestVariance = -1;
+      let threshold = 150;
+      for (let i = 0; i < 256; i++) {
+        weightBackground += histogram[i];
+        if (!weightBackground) continue;
+        const weightForeground = pixels - weightBackground;
+        if (!weightForeground) break;
+        sumBackground += i * histogram[i];
+        const meanBackground = sumBackground / weightBackground;
+        const meanForeground = (sum - sumBackground) / weightForeground;
+        const variance = weightBackground * weightForeground * (meanBackground - meanForeground) ** 2;
+        if (variance > bestVariance) {
+          bestVariance = variance;
+          threshold = i;
+        }
+      }
+
+      const binaryCanvas = document.createElement("canvas");
+      binaryCanvas.width = width;
+      binaryCanvas.height = height;
+      const binaryContext = binaryCanvas.getContext("2d");
+      const binaryData = grayContext.getImageData(0, 0, width, height);
+      for (let i = 0; i < binaryData.data.length; i += 4) {
+        const value = binaryData.data[i] > threshold ? 255 : 0;
+        binaryData.data[i] = value;
+        binaryData.data[i + 1] = value;
+        binaryData.data[i + 2] = value;
+      }
+      binaryContext.putImageData(binaryData, 0, 0);
+      return [grayCanvas, binaryCanvas];
+    }
+    async function extractImageText(image) {
+      const worker = await getOCRWorker();
+      const candidates = prepareOCRCanvases(image);
+      let bestResult = null;
+      for (const canvas of candidates) {
+        const result = await worker.recognize(canvas);
+        const text = result.data.text.trim();
+        const confidence = Number(result.data.confidence) || 0;
+        const score = confidence + Math.min(12, text.length / 25);
+        if (!bestResult || score > bestResult.score) bestResult = { text, confidence, score };
+      }
+      if (!bestResult.text || bestResult.confidence < 45) {
+        const result = await worker.recognize(image);
+        const text = result.data.text.trim();
+        const confidence = Number(result.data.confidence) || 0;
+        const score = confidence + Math.min(12, text.length / 25);
+        if (score > bestResult.score) bestResult = { text, confidence, score };
+      }
+      return bestResult;
+    }
+    async function addFile(file) {
+      const kind = kindOf(file);
+      const record = {
+        id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+        name: file.name || "Archivo",
+        originalName: file.name || "Archivo",
+        kind,
+        size: file.size,
+        sizeLabel: formatSize(file.size),
+        createdAt: Date.now(),
+        mimeType: file.type || "application/octet-stream",
+        tags: [],
+        text: "",
+        blob: file.size <= MAX_BLOB_SIZE ? file : null
+      };
+      if (kind === "text" && record.blob) record.text = await file.text();
+      if (kind === "image" && record.blob) {
+        const imageURL = URL.createObjectURL(file);
+        try {
+          const image = new Image();
+          image.src = imageURL;
+          await image.decode();
+          if (window.cocoSsd) {
+            const model = await cocoSsd.load();
+            record.tags = [...new Set((await model.detect(image)).map((item) => item.class))];
+          }
+          if (window.Tesseract) {
+            const result = await extractImageText(image);
+            record.text = result.text;
+            record.ocrConfidence = result.confidence;
+          }
+        } catch (error) {
+          console.warn("No se pudo analizar la imagen:", error);
+        } finally {
+          URL.revokeObjectURL(imageURL);
+        }
+      }
+      await storeRequest("readwrite", "put", record);
+      selectedRecordId = record.id;
+    }
+    function recordMatches(record, query) {
+      return [record.name, record.kind, record.text, ...(record.tags || [])]
+        .join(" ").toLocaleLowerCase().includes(query);
+    }
+    function cardHTML(record) {
+      const url = fileURL(record);
+      const icon = record.kind === "image" ? "🖼" : record.kind === "video" ? "🎬" :
+        record.kind === "audio" ? "🎵" : record.kind === "pdf" ? "📕" : record.kind === "text" ? "📄" : "📦";
+      const preview = record.kind === "image" && url
+        ? `<img class="preview" data-open="${escapeHTML(record.id)}" src="${escapeHTML(url)}" alt="${escapeHTML(record.name)}">`
+        : `<div class="preview" data-open="${escapeHTML(record.id)}">${icon}</div>`;
+      return `<article class="card">${preview}<div class="card-body">
+        <div class="filename" title="${escapeHTML(record.name)}">${escapeHTML(record.name)}</div>
+        <div class="meta"><span>${escapeHTML(KIND_LABEL[record.kind] || "archivo")}</span><span>${escapeHTML(record.sizeLabel || "")}</span>${Number.isFinite(record.ocrConfidence) ? `<span>OCR ${Math.round(record.ocrConfidence)}%</span>` : ""}</div>
+        ${(record.tags || []).length ? `<div class="tags">${record.tags.map((tag) => `<span class="tag">${escapeHTML(tag)}</span>`).join("")}</div>` : ""}
+        ${record.text ? `<div class="snippet">${escapeHTML(record.text.slice(0, 360))}</div>` : ""}
+        <div class="actions">
+          <button class="mini" data-open="${escapeHTML(record.id)}">Abrir</button>
+          ${record.kind === "image" && record.blob instanceof Blob ? `<button class="mini" data-ocr="${escapeHTML(record.id)}">Releer texto</button>` : ""}
+          ${record.kind === "image" && record.blob instanceof Blob ? `<button class="mini" data-lens="${escapeHTML(record.id)}">Buscar con Lens</button>` : ""}
+          ${record.kind === "image" && record.blob instanceof Blob ? `<button class="mini" data-web="${escapeHTML(record.id)}">Buscar imagen en web</button>` : ""}
+          ${record.blob instanceof Blob ? `<button class="mini" data-whatsapp="${escapeHTML(record.id)}">WhatsApp</button>` : ""}
+          <button class="mini" data-rename="${escapeHTML(record.id)}">Renombrar</button>
+          <button class="mini danger" data-delete="${escapeHTML(record.id)}">Eliminar</button>
+        </div>
+      </div></article>`;
+    }
+    async function refresh() {
+      records = (await storeRequest("readonly", "getAll")).sort((a, b) => b.createdAt - a.createdAt);
+      if (!records.some((record) => record.id === selectedRecordId)) {
+        selectedRecordId = records[0]?.id || null;
+      }
+      updateSelectedFile();
+      render();
+    }
+    function updateSelectedFile() {
+      const record = records.find((item) => item.id === selectedRecordId);
+      $("selectedFile").textContent = record
+        ? `Archivo seleccionado: ${record.name}`
+        : "Agrega un archivo para habilitar estas acciones.";
+    }
+    function render() {
+      const query = $("query").value.trim().toLocaleLowerCase();
+      const matches = records.filter((record) => !query || recordMatches(record, query));
+      $("results").innerHTML = matches.map(cardHTML).join("") || `<div class="empty">No hay resultados.</div>`;
+      $("gallery").innerHTML = records.map(cardHTML).join("") || `<div class="empty">Agrega archivos para comenzar.</div>`;
+      $("count").textContent = `${records.length} archivo${records.length === 1 ? "" : "s"}`;
+    }
+
+    $("files").addEventListener("change", async (event) => {
+      const files = [...event.target.files];
+      let done = 0;
+      for (const file of files) {
+        setStatus(`Procesando ${file.name} (${done + 1}/${files.length})…`);
+        try { await addFile(file); done++; }
+        catch (error) { console.error(error); setStatus(`No se pudo guardar ${file.name}: ${error.message}`); }
+      }
+      await refresh();
+      setStatus(`Listo: ${done} de ${files.length} archivo(s) guardados.`);
+      event.target.value = "";
+    });
+    $("cameraFile").addEventListener("change", async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      try { await addFile(file); await refresh(); setStatus("Foto guardada."); }
+      catch (error) { setStatus(`No se pudo guardar la foto: ${error.message}`); }
+      event.target.value = "";
+    });
+    $("query").addEventListener("input", render);
+
+    function openViewer(id) {
+      viewRecords = [...records];
+      currentIndex = viewRecords.findIndex((record) => record.id === id);
+      if (currentIndex >= 0) {
+        selectedRecordId = id;
+        updateSelectedFile();
+        $("viewer").classList.add("open");
+        showRecord();
+      }
+    }
+    function showRecord() {
+      const record = viewRecords[currentIndex];
+      if (!record) return;
+      $("position").textContent = `${currentIndex + 1} / ${viewRecords.length}`;
+      $("viewerName").textContent = record.name;
+      $("viewerText").textContent = record.text || (record.tags || []).join(", ") || "Sin texto extraído.";
+      $("lensFile").disabled = record.kind !== "image" || !(record.blob instanceof Blob);
+      $("webFile").disabled = record.kind !== "image" || !(record.blob instanceof Blob);
+      $("whatsappFile").disabled = !(record.blob instanceof Blob);
+      const url = fileURL(record);
+      const stage = $("stage");
+      if (url && record.kind === "image") stage.innerHTML = `<img src="${escapeHTML(url)}" alt="${escapeHTML(record.name)}">`;
+      else if (url && record.kind === "video") stage.innerHTML = `<video src="${escapeHTML(url)}" controls></video>`;
+      else if (url && record.kind === "audio") stage.innerHTML = `<audio src="${escapeHTML(url)}" controls></audio>`;
+      else stage.textContent = record.kind === "pdf" ? "PDF" : (KIND_LABEL[record.kind] || "Archivo");
+    }
+    function move(amount) {
+      if (!viewRecords.length) return;
+      currentIndex = (currentIndex + amount + viewRecords.length) % viewRecords.length;
+      showRecord();
+    }
+    function closeViewer() { $("viewer").classList.remove("open"); $("stage").replaceChildren(); }
+    $("results").addEventListener("click", handleCardAction);
+    $("gallery").addEventListener("click", handleCardAction);
+    async function handleCardAction(event) {
+      const target = event.target.closest("[data-open], [data-delete], [data-rename], [data-ocr], [data-lens], [data-web], [data-whatsapp]");
+      if (!target) return;
+      const id = target.dataset.open || target.dataset.delete || target.dataset.rename ||
+        target.dataset.ocr || target.dataset.lens || target.dataset.web || target.dataset.whatsapp;
+      const record = records.find((item) => item.id === id);
+      if (!record) return;
+      selectedRecordId = id;
+      updateSelectedFile();
+      if (target.dataset.open) openViewer(id);
+      if (target.dataset.lens) await searchWithLens(record);
+      if (target.dataset.web) await searchWeb(record);
+      if (target.dataset.whatsapp) await shareOriginalViaWhatsApp(record);
+      if (target.dataset.delete && confirm(`¿Eliminar "${record.name}"?`)) {
+        await storeRequest("readwrite", "delete", id);
+        if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
+        await refresh();
+      }
+      if (target.dataset.rename) {
+        const name = prompt("Nuevo nombre:", record.name);
+        if (name && name.trim()) { record.name = name.trim(); await storeRequest("readwrite", "put", record); await refresh(); }
+      }
+      if (target.dataset.ocr) {
+        target.disabled = true;
+        setStatus(`Mejorando extracción de texto: ${record.name}…`);
+        try {
+          const imageURL = fileURL(record);
+          const image = new Image();
+          image.src = imageURL;
+          await image.decode();
+          const result = await extractImageText(image);
+          record.text = result.text;
+          record.ocrConfidence = result.confidence;
+          await storeRequest("readwrite", "put", record);
+          await refresh();
+          setStatus(result.text
+            ? `Texto actualizado (confianza OCR: ${Math.round(result.confidence)}%).`
+            : "No se detectó texto. Prueba con una imagen más nítida y bien iluminada.");
+        } catch (error) {
+          setStatus(`No se pudo extraer el texto: ${error.message}`);
+        } finally {
+          target.disabled = false;
+        }
+      }
+    }
+    function searchWithLens(record) {
+      if (record.kind !== "image" || !(record.blob instanceof Blob)) {
+        setStatus("La búsqueda con Lens requiere una imagen original guardada en este dispositivo.");
+        return;
+      }
+      if (!confirm("Se enviará una copia de esta imagen a Google Lens para buscar coincidencias visuales. ¿Continuar?")) return;
+      try {
+        const file = new File([record.blob], record.originalName || record.name, {
+          type: record.mimeType || record.blob.type || "image/jpeg"
+        });
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = "https://www.google.com/searchbyimage/upload";
+        form.enctype = "multipart/form-data";
+        form.target = "_blank";
+        form.hidden = true;
+
+        const imageInput = document.createElement("input");
+        imageInput.type = "file";
+        imageInput.name = "encoded_image";
+        imageInput.files = transfer.files;
+        form.append(imageInput);
+        const imageContent = document.createElement("input");
+        imageContent.type = "hidden";
+        imageContent.name = "image_content";
+        imageContent.value = "";
+        form.append(imageContent);
+        document.body.append(form);
+        form.submit();
+        window.setTimeout(() => form.remove(), 1000);
+        setStatus("Imagen enviada a Google Lens; los resultados se abrirán en otra pestaña.");
+      } catch (error) {
+        setStatus(`No se pudo iniciar la búsqueda con Lens: ${error.message}`);
+      }
+    }
+    async function searchWeb(record) {
+      await searchWithLens(record);
+    }
+    async function shareOriginalViaWhatsApp(record) {
+      if (!(record.blob instanceof Blob)) {
+        setStatus("El archivo original no está disponible en este dispositivo.");
+        return;
+      }
+      const file = new File([record.blob], record.originalName || record.name, {
+        type: record.mimeType || record.blob.type || "application/octet-stream"
+      });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: file.name,
+            text: `Compartir ${file.name}`
+          });
+          setStatus("Se abrió el menú para compartir el archivo original. Elige WhatsApp.");
+        } catch (error) {
+          if (error.name !== "AbortError") setStatus(`No se pudo compartir el archivo: ${error.message}`);
+        }
+        return;
+      }
+
+      const url = URL.createObjectURL(file);
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = file.name;
+      download.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const message = `Descargué ${file.name}. Adjunto el archivo original.`;
+      window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank", "noopener");
+      setStatus("Se descargó el original y se abrió WhatsApp. Adjunta allí el archivo descargado.");
+    }
+    $("quickLens").addEventListener("click", async () => {
+      const record = records.find((item) => item.id === selectedRecordId);
+      if (record) await searchWithLens(record);
+      else setStatus("Agrega y selecciona una imagen antes de buscar con Lens.");
+    });
+    $("quickWeb").addEventListener("click", async () => {
+      const record = records.find((item) => item.id === selectedRecordId);
+      if (record) await searchWeb(record);
+      else setStatus("Agrega y selecciona una imagen antes de buscar en web.");
+    });
+    $("quickWhatsApp").addEventListener("click", async () => {
+      const record = records.find((item) => item.id === selectedRecordId);
+      if (record) await shareOriginalViaWhatsApp(record);
+      else setStatus("Agrega y selecciona un archivo antes de compartirlo.");
+    });
+    $("closeViewer").addEventListener("click", closeViewer);
+    $("previous").addEventListener("click", () => move(-1));
+    $("next").addEventListener("click", () => move(1));
+    $("viewer").addEventListener("click", (event) => { if (event.target === $("viewer")) closeViewer(); });
+    $("translateFile").addEventListener("click", () => {
+      const record = viewRecords[currentIndex];
+      if (!record) return;
+      $("sourceText").value = record.text || record.name;
+      showView("translate");
+      closeViewer();
+    });
+    $("lensFile").addEventListener("click", () => {
+      const record = viewRecords[currentIndex];
+      if (record) {
+        selectedRecordId = record.id;
+        updateSelectedFile();
+        searchWithLens(record);
+      }
+    });
+    $("webFile").addEventListener("click", () => {
+      const record = viewRecords[currentIndex];
+      if (record) {
+        selectedRecordId = record.id;
+        updateSelectedFile();
+        searchWeb(record);
+      }
+    });
+    $("whatsappFile").addEventListener("click", async () => {
+      const record = viewRecords[currentIndex];
+      if (record) {
+        selectedRecordId = record.id;
+        updateSelectedFile();
+        await shareOriginalViaWhatsApp(record);
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (!$("viewer").classList.contains("open")) return;
+      if (event.key === "Escape") closeViewer();
+      if (event.key === "ArrowLeft") move(-1);
+      if (event.key === "ArrowRight") move(1);
+    });
+
+    function showView(name) {
+      $("searchView").classList.toggle("hidden", name !== "search");
+      $("galleryView").classList.toggle("hidden", name !== "gallery");
+      $("translateView").classList.toggle("hidden", name !== "translate");
+      document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.view === name));
+    }
+    document.querySelector(".tabs").addEventListener("click", (event) => {
+      const tab = event.target.closest("[data-view]");
+      if (tab) showView(tab.dataset.view);
+    });
+
+    const languages = [["auto", "Detectar idioma"], ["es", "Español"], ["en", "Inglés"], ["fr", "Francés"], ["de", "Alemán"], ["it", "Italiano"], ["pt", "Portugués"], ["ja", "Japonés"], ["zh", "Chino"]];
+    for (const [code, label] of languages) {
+      $("source").add(new Option(label, code));
+      $("target").add(new Option(label, code));
+    }
+    $("source").value = "auto";
+    $("target").value = "en";
+    $("swap").addEventListener("click", () => {
+      if ($("source").value !== "auto") [$("source").value, $("target").value] = [$("target").value, $("source").value];
+    });
+    $("clearTranslation").addEventListener("click", () => {
+      $("sourceText").value = "";
+      $("translationResult").textContent = "";
+      $("translationStatus").textContent = "";
+    });
+    $("translate").addEventListener("click", async () => {
+      const text = $("sourceText").value.trim();
+      if (!text) { $("translationStatus").textContent = "Escribe el texto que quieres traducir."; return; }
+      $("translationStatus").textContent = "Traduciendo…";
+      try {
+        const url = new URL("https://api.mymemory.translated.net/get");
+        url.searchParams.set("q", text);
+        url.searchParams.set("langpair", `${$("source").value === "auto" ? "" : $("source").value}|${$("target").value}`);
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Error HTTP ${response.status}`);
+        const data = await response.json();
+        if (data.responseStatus !== 200) throw new Error(data.responseDetails || "Error de traducción");
+        $("translationResult").textContent = data.responseData.translatedText;
+        $("translationStatus").textContent = "Traducción lista.";
+      } catch (error) { $("translationStatus").textContent = `No se pudo traducir: ${error.message}`; }
+    });
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+    }
+    $("export").addEventListener("click", async () => {
+      try {
+        const backupRecords = [];
+        for (const record of records) {
+          const copy = { ...record, blobBase64: record.blob instanceof Blob ? await blobToBase64(record.blob) : null };
+          delete copy.blob;
+          backupRecords.push(copy);
+        }
+        const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, records: backupRecords })], { type: "application/json" }));
+        const link = document.createElement("a");
+        link.href = url; link.download = "lens-interno-respaldo.json"; link.click();
+        URL.revokeObjectURL(url);
+        setStatus("Respaldo descargado.");
+      } catch (error) { setStatus(`No se pudo crear el respaldo: ${error.message}`); }
+    });
+    $("backup").addEventListener("change", async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        if (!Array.isArray(data.records)) throw new Error("El respaldo no contiene registros.");
+        for (const item of data.records) {
+          const record = { ...item };
+          delete record.blobBase64;
+          record.blob = item.blobBase64
+            ? new Blob([Uint8Array.from(atob(item.blobBase64), (char) => char.charCodeAt(0))], { type: item.mimeType || "application/octet-stream" })
+            : null;
+          await storeRequest("readwrite", "put", record);
+        }
+        await refresh();
+        setStatus("Respaldo restaurado.");
+      } catch (error) { setStatus(`No se pudo restaurar: ${error.message}`); }
+      finally { event.target.value = ""; }
+    });
+    $("clear").addEventListener("click", async () => {
+      if (!records.length || !confirm("¿Eliminar todos los archivos de este dispositivo?")) return;
+      await storeRequest("readwrite", "clear");
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+      await refresh();
+      setStatus("Almacenamiento local limpiado.");
+    });
+
+    $("spaceId").value = localStorage.getItem("lens_cloud_space") || `espacio-${Math.random().toString(36).slice(2, 10)}`;
+    $("firebaseConfig").value = localStorage.getItem("lens_firebase_cfg") || "";
+    $("toggleCloud").addEventListener("click", () => $("cloudSettings").classList.toggle("open"));
+    $("connectCloud").addEventListener("click", async () => {
+      const cloudStatus = $("cloudStatus");
+      try {
+        if (!window.firebase) throw new Error("No se pudieron cargar las bibliotecas Firebase.");
+        const configText = $("firebaseConfig").value.trim();
+        const config = JSON.parse(configText);
+        if (!config.apiKey || !config.projectId) throw new Error("El firebaseConfig necesita apiKey y projectId.");
+        const spaceId = $("spaceId").value.trim() || `espacio-${Math.random().toString(36).slice(2, 10)}`;
+        const appName = `lens-${spaceId}`;
+        const app = firebase.apps.find((item) => item.name === appName) || firebase.initializeApp(config, appName);
+        cloudDB = app.firestore();
+        cloudStorage = app.storage();
+        $("spaceId").value = spaceId;
+        localStorage.setItem("lens_cloud_space", spaceId);
+        localStorage.setItem("lens_firebase_cfg", configText);
+        cloudStatus.textContent = "Sincronizando…";
+
+        const collection = cloudDB.collection("spaces").doc(spaceId).collection("records");
+        for (const record of records) {
+          const cloudRecord = { ...record };
+          delete cloudRecord.blob;
+          if (record.blob instanceof Blob) {
+            const storagePath = `spaces/${spaceId}/${record.id}`;
+            await cloudStorage.ref(storagePath).put(record.blob);
+            cloudRecord.storagePath = storagePath;
+          }
+          await collection.doc(record.id).set(cloudRecord);
+        }
+
+        const snapshot = await collection.get();
+        for (const document of snapshot.docs) {
+          if (records.some((record) => record.id === document.id)) continue;
+          const record = { ...document.data(), id: document.id, blob: null };
+          if (record.storagePath) {
+            const downloadUrl = await cloudStorage.ref(record.storagePath).getDownloadURL();
+            const response = await fetch(downloadUrl);
+            if (!response.ok) throw new Error(`No se pudo descargar ${record.name}.`);
+            record.blob = await response.blob();
+          }
+          await storeRequest("readwrite", "put", record);
+        }
+        await refresh();
+        cloudStatus.textContent = "Sincronización completada";
+      } catch (error) {
+        cloudStatus.textContent = `Error: ${error.message}`;
+      }
+    });
+    $("disconnectCloud").addEventListener("click", () => {
+      cloudDB = null;
+      cloudStorage = null;
+      $("cloudStatus").textContent = "Modo local";
+    });
+
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      deferredInstall = event;
+      $("install").hidden = false;
+    });
+    $("install").addEventListener("click", async () => {
+      if (!deferredInstall) return;
+      await deferredInstall.prompt();
+      deferredInstall = null;
+      $("install").hidden = true;
+    });
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch((error) => console.warn("Service worker no disponible:", error)));
+    }
+    openDB().then(async (opened) => {
+      db = opened;
+      await refresh();
+      setStatus("Listo. Tus archivos se guardan en este dispositivo.");
+    }).catch((error) => setStatus(`No se pudo iniciar el almacenamiento: ${error.message}`));
+  </script>
+</body>
+</html>
